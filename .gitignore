@@ -1,0 +1,34 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+*.egg-info/
+dist/
+build/
+
+# 浏览器数据（重要！不要提交）
+cookies/
+browser_data/
+
+# 结果文件
+results/
+temp_*.txt
+temp_*.json
+temp_*.log
+
+# 日志文件
+*.log
+qianwen_debug.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
