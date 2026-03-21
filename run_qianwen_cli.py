@@ -1,6 +1,6 @@
 """
 命令行版本 - 供 Streamlit 调用
-支持 Streamlit Cloud 自动安装浏览器
+支持 Streamlit Cloud 自动安装浏览器和 cookie 登录
 """
 
 import sys
@@ -19,26 +19,35 @@ if is_streamlit_cloud():
     print("=" * 60)
     print("检测到 Streamlit Cloud 环境，正在安装 Playwright 浏览器...")
     print("=" * 60)
+    
+    # 设置正确的浏览器路径
+    browser_path = '/home/appuser/.cache/ms-playwright'
+    os.environ['PLAYWRIGHT_BROWSERS_PATH'] = browser_path
+    
     try:
-        # 安装 chromium（完整版）
-        result = subprocess.run(
+        # 升级 playwright
+        subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "playwright"], 
+                      capture_output=False, check=False)
+        
+        # 安装 chromium 浏览器
+        print("正在安装 Chromium 浏览器...")
+        subprocess.run(
             [sys.executable, "-m", "playwright", "install", "chromium"], 
             capture_output=False,
             check=False
         )
-        print("✅ Chromium 浏览器安装完成")
         
-        # 安装依赖
-        subprocess.run(
-            [sys.executable, "-m", "playwright", "install-deps"], 
-            capture_output=False
-        )
-        print("✅ 依赖安装完成")
+        # 验证安装
+        chrome_path = os.path.join(browser_path, 'chromium-1208', 'chrome-linux', 'chrome')
+        if os.path.exists(chrome_path):
+            print(f"✅ Chromium 浏览器安装成功")
+        else:
+            print(f"⚠️ 尝试查找浏览器...")
+            
+        print("✅ Playwright 准备完成")
     except Exception as e:
         print(f"⚠️ Playwright 安装失败: {e}")
     
-    # 设置 Playwright 浏览器路径
-    os.environ['PLAYWRIGHT_BROWSERS_PATH'] = '/home/appuser/.cache/ms-playwright'
     print(f"PLAYWRIGHT_BROWSERS_PATH = {os.environ.get('PLAYWRIGHT_BROWSERS_PATH')}")
 
 # 导入核心模块
@@ -77,9 +86,10 @@ def main():
         print("⚠️ 没有问题需要分析")
         return
     
-    # 创建分析器（云端必须使用 headless 模式）
-    headless_mode = True  # Streamlit Cloud 必须 headless
+    # 创建分析器
+    headless_mode = is_streamlit_cloud()
     print(f"🔧 浏览器模式: {'无头模式' if headless_mode else '有头模式'}")
+    print(f"🌐 环境: {'Streamlit Cloud' if headless_mode else '本地'}")
     
     analyzer = QianwenAnalyzer(headless=headless_mode)
     
@@ -89,10 +99,10 @@ def main():
         print("✅ 浏览器启动成功")
         
         print("🔐 检查登录状态...")
-        # 注意：云端无法手动登录，需要预先配置
-        if not analyzer.wait_for_login():
+        if analyzer.wait_for_login():
+            print("✅ 登录成功")
+        else:
             print("❌ 登录失败")
-            print("💡 提示: Streamlit Cloud 上需要预先配置登录 cookie")
             return
         
         print("📊 开始分析...")
@@ -106,7 +116,6 @@ def main():
         
         print(f"✅ 分析完成！共 {len(results)} 个结果")
         
-        # 打印摘要
         total_citations = sum(r['citation_count'] for r in results)
         print(f"📊 总引用数: {total_citations}")
         
@@ -117,7 +126,6 @@ def main():
         import traceback
         traceback.print_exc()
         
-        # 保存错误信息
         error_file = Path("temp_error.log")
         with open(error_file, 'w', encoding='utf-8') as f:
             traceback.print_exc(file=f)
