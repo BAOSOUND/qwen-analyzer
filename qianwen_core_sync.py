@@ -1,5 +1,6 @@
 """
 千问核心自动化模块 - 同步版本
+支持 Streamlit Cloud 部署
 """
 
 import time
@@ -9,11 +10,20 @@ from pathlib import Path
 from typing import List, Dict
 import sys
 import io
+import os
 
 # 设置编码
 if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+
+# Streamlit Cloud 环境检测
+def is_streamlit_cloud():
+    return os.environ.get('STREAMLIT_CLOUD') or os.environ.get('STREAMLIT_RUNNING') or os.environ.get('IS_STREAMLIT_CLOUD')
+
+# 设置 Playwright 浏览器路径
+if is_streamlit_cloud():
+    os.environ['PLAYWRIGHT_BROWSERS_PATH'] = '/home/appuser/.cache/ms-playwright'
 
 from playwright.sync_api import sync_playwright
 
@@ -25,37 +35,83 @@ class QianwenAnalyzer:
         self.page = None
         self.citation_list = []
         self.question_count = 0
+        self.is_streamlit_cloud = is_streamlit_cloud()
         
     def start(self):
         """启动浏览器"""
         print("[启动] 启动浏览器...")
         self.playwright = sync_playwright().start()
         
+        # 浏览器数据目录
         browser_data = Path.cwd() / "browser_data"
         browser_data.mkdir(exist_ok=True)
+        
+        # 启动参数
+        launch_args = [
+            '--start-maximized',
+            '--disable-blink-features=AutomationControlled',
+            '--no-sandbox',
+            '--disable-dev-shm-usage'
+        ]
+        
+        # 云端环境添加更多参数
+        if self.is_streamlit_cloud:
+            launch_args.extend([
+                '--disable-gpu',
+                '--disable-setuid-sandbox',
+                '--disable-web-security'
+            ])
         
         self.context = self.playwright.chromium.launch_persistent_context(
             str(browser_data),
             headless=self.headless,
-            args=['--start-maximized'],
-            no_viewport=True
+            args=launch_args,
+            no_viewport=True,
+            timeout=60000
         )
         
         self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
+        self.page.set_default_timeout(60000)
+        
         print("[成功] 浏览器启动成功")
         return self
     
     def wait_for_login(self):
         """等待用户手动登录"""
-        self.page.goto('https://www.qianwen.com/')
+        print("[登录] 加载千问页面...")
         
+        # 尝试加载页面（最多3次）
+        max_retries = 3
+        for attempt in range(max_retries):
+            try:
+                self.page.goto('https://www.qianwen.com/', timeout=60000)
+                print("[成功] 页面加载成功")
+                break
+            except Exception as e:
+                print(f"[警告] 页面加载失败 ({attempt + 1}/{max_retries}): {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(3)
+                else:
+                    print("[错误] 无法加载页面")
+                    return False
+        
+        # 检查是否已有登录状态
         try:
-            self.page.wait_for_selector('div[contenteditable="true"]', timeout=3000)
+            self.page.wait_for_selector('div[contenteditable="true"]', timeout=5000)
             print("[成功] 检测到已登录状态")
             return True
         except:
             pass
         
+        # 云端环境无法手动登录
+        if self.is_streamlit_cloud:
+            print("\n" + "="*60)
+            print("⚠️ Streamlit Cloud 环境无法手动登录")
+            print("请在本地运行，或配置已登录的 cookie")
+            print("="*60)
+            return False
+        
+        # 本地环境等待手动登录
         print("\n" + "="*60)
         print("[提示] 浏览器已打开，请手动完成登录")
         print("登录步骤：")
@@ -63,12 +119,20 @@ class QianwenAnalyzer:
         print("2. 选择「淘宝」")
         print("3. 输入淘宝账号密码")
         print("4. 点击「确认授权」")
-        print("\n[提示] 登录成功后按回车键继续")
+        print("\n[提示] 登录成功后，在输入框随便输入一些文字")
+        print("📌 然后回到这里按回车键继续")
         print("="*60 + "\n")
         
         input("按回车键继续...")
-        print("[成功] 继续执行...")
-        return True
+        
+        # 验证登录状态
+        try:
+            self.page.wait_for_selector('div[contenteditable="true"]', timeout=10000)
+            print("[成功] 登录验证成功")
+            return True
+        except:
+            print("[错误] 未检测到输入框")
+            return False
     
     def new_conversation(self):
         """开启新对话"""
@@ -138,6 +202,7 @@ class QianwenAnalyzer:
         """提取卡片引用"""
         print("[提取] 提取引用...")
         
+        # 点击"篇来源"按钮
         clicked = self.page.evaluate('''
             () => {
                 let sourceBtn = document.querySelector('.search-content-iMifAk');
@@ -226,10 +291,12 @@ class QianwenAnalyzer:
     def analyze_question(self, question: str) -> Dict:
         """分析单个问题"""
         print(f"\n[分析] 处理第 {self.question_count+1} 个问题: {question}")
+        
         self.citation_list = []
         
         try:
             self.new_conversation()
+            
             input_box = self.page.wait_for_selector('div[contenteditable="true"]', timeout=10000)
             input_box.click()
             input_box.fill(question)
@@ -238,6 +305,7 @@ class QianwenAnalyzer:
             
             self.wait_for_answer_complete()
             citations = self.extract_citations()
+            
             self.question_count += 1
             
             return {

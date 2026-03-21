@@ -40,15 +40,6 @@ st.markdown("""
         border: 1px solid #e9ecef;
         border-left: 3px solid #0066cc;
     }
-    .status-badge {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 20px;
-        font-size: 0.75rem;
-        font-weight: 500;
-    }
-    .status-success { background-color: #d4edda; color: #155724; }
-    .status-info { background-color: #d1ecf1; color: #0c5460; }
     .log-container {
         background-color: #1e1e1e;
         border-radius: 8px;
@@ -67,6 +58,15 @@ st.markdown("""
         color: #6c9950;
         margin-right: 12px;
     }
+    .status-badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 500;
+    }
+    .status-success { background-color: #d4edda; color: #155724; }
+    .status-info { background-color: #d1ecf1; color: #0c5460; }
 </style>
 """, unsafe_allow_html=True)
 
@@ -80,7 +80,7 @@ if 'analysis_complete' not in st.session_state:
 if 'process_output' not in st.session_state:
     st.session_state.process_output = []
 
-# ==================== 函数定义（必须先定义）====================
+# ==================== 函数定义 ====================
 def add_log(message):
     """添加日志"""
     timestamp = datetime.now().strftime("%H:%M:%S")
@@ -115,7 +115,6 @@ def export_excel():
         df = pd.DataFrame(rows)
         
         try:
-            from openpyxl import Workbook
             with pd.ExcelWriter(filename, engine='openpyxl') as writer:
                 df.to_excel(writer, sheet_name='引用数据', index=False)
                 
@@ -133,7 +132,6 @@ def export_excel():
                     adjusted_width = min(max_length + 2, 50)
                     worksheet.column_dimensions[column_letter].width = adjusted_width
         except ImportError:
-            # 如果没有 openpyxl，尝试 xlsxwriter
             with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
                 df.to_excel(writer, sheet_name='引用数据', index=False)
         
@@ -142,18 +140,16 @@ def export_excel():
     return None
 
 def run_analysis_sync(questions, status_placeholder):
-    """同步运行分析 - 带实时状态更新"""
-    
-    # 更新状态：启动中
-    status_placeholder.markdown("🔄 **状态:** 正在启动浏览器...")
+    """同步运行分析"""
     add_log(f"开始分析 {len(questions)} 个问题")
+    st.session_state.results = []
     
     # 创建临时问题文件
     temp_questions = Path("temp_questions.txt")
     with open(temp_questions, 'w', encoding='utf-8') as f:
         for q in questions:
             f.write(q + '\n')
-    add_log(f"创建临时文件")
+    add_log("创建临时文件")
     
     # 删除旧结果
     result_file = Path("temp_results.json")
@@ -163,7 +159,6 @@ def run_analysis_sync(questions, status_placeholder):
     add_log("执行分析脚本...")
     status_placeholder.markdown("🔄 **状态:** 正在执行分析，浏览器已打开...")
     
-    # 使用 Popen 实时读取输出
     process = subprocess.Popen(
         [sys.executable, "run_qianwen_cli.py", str(temp_questions)],
         stdout=subprocess.PIPE,
@@ -174,8 +169,6 @@ def run_analysis_sync(questions, status_placeholder):
         bufsize=1
     )
     
-    # 收集输出并更新状态
-    output_lines = []
     current_question = 0
     total_questions = len(questions)
     
@@ -185,33 +178,21 @@ def run_analysis_sync(questions, status_placeholder):
             break
         line = line.strip()
         if line:
-            output_lines.append(line)
             add_log(line)
-            st.session_state.process_output = output_lines
             
-            # 根据日志内容更新状态
-            if "启动浏览器" in line:
-                status_placeholder.markdown("🔄 **状态:** 正在启动浏览器...")
-            elif "浏览器启动成功" in line:
-                status_placeholder.markdown("✅ **状态:** 浏览器已启动，等待登录...")
-            elif "检测到已登录状态" in line:
-                status_placeholder.markdown("✅ **状态:** 已登录，准备分析...")
-            elif "处理第" in line and "个问题" in line:
-                # 提取问题编号
+            # 更新状态
+            if "处理第" in line and "个问题" in line:
                 match = re.search(r'处理第 (\d+) 个问题', line)
                 if match:
                     current_question = int(match.group(1))
                     status_placeholder.markdown(f"🔄 **状态:** 正在分析第 {current_question}/{total_questions} 个问题...")
             elif "提取到" in line and "条引用" in line:
-                # 解析引用数量
                 match = re.search(r'提取到 (\d+) 条引用', line)
                 if match:
                     count = match.group(1)
                     status_placeholder.markdown(f"✅ **状态:** 问题 {current_question}/{total_questions} 完成，找到 {count} 条引用")
             elif "全部完成" in line:
                 status_placeholder.markdown("✅ **状态:** 分析完成！正在生成结果...")
-            elif "错误" in line or "失败" in line:
-                status_placeholder.markdown(f"⚠️ **状态:** {line[:50]}...")
     
     process.wait()
     add_log(f"子进程结束，返回码: {process.returncode}")
@@ -238,22 +219,33 @@ def run_analysis_sync(questions, status_placeholder):
             total_citations = sum(r['citation_count'] for r in results)
             add_log(f"分析完成！共 {len(results)} 个问题，{total_citations} 条引用")
             status_placeholder.markdown(f"✅ **状态:** 分析完成！共处理 {len(results)} 个问题，找到 {total_citations} 条引用")
-            st.session_state.analysis_complete = True
             return results
         except Exception as e:
             add_log(f"解析结果失败: {e}")
-            status_placeholder.markdown(f"❌ **状态:** 解析结果失败: {e}")
-            st.session_state.analysis_complete = True
             return []
     
     add_log("未找到结果文件")
-    status_placeholder.markdown("❌ **状态:** 分析失败，未找到结果文件")
-    st.session_state.analysis_complete = True
     return []
+
+def start_analysis(questions):
+    """启动分析"""
+    if not questions:
+        add_log("没有输入问题")
+        return
+    
+    add_log("=" * 60)
+    add_log("开始新的分析任务")
+    add_log("=" * 60)
+    
+    # 使用 st.empty() 动态更新状态
+    status_placeholder = st.empty()
+    status_placeholder.markdown("🔄 **状态:** 准备开始...")
+    
+    run_analysis_sync(questions, status_placeholder)
 
 # ==================== 侧边栏 ====================
 with st.sidebar:
-    # 添加图标
+    # 图标
     icon_path = "blsicon.png"
     if os.path.exists(icon_path):
         with open(icon_path, "rb") as f:
@@ -291,7 +283,6 @@ with st.sidebar:
     st.caption("• 自动提取引用链接")
     st.caption("• 支持批量处理")
     st.caption("• 导出 Excel 无乱码")
-    st.caption("• 状态实时更新")
 
 # ==================== 主界面 ====================
 st.markdown('<div class="main-header">🔍 千问引用链接提取器</div>', unsafe_allow_html=True)
@@ -315,32 +306,22 @@ with col2:
 if clear_btn:
     st.session_state.results = []
     st.session_state.logs = []
-    st.session_state.process_output = []
-    st.session_state.analysis_complete = False
     st.rerun()
 
-# 状态显示区域
-status_placeholder = st.empty()
-
-# 开始分析
 if start_btn and questions:
-    with st.spinner("分析中..."):
-        run_analysis_sync(questions, status_placeholder)
+    start_analysis(questions)
     st.rerun()
 
 # 显示日志
 st.markdown("---")
 st.markdown("### 📋 运行日志")
 
-log_placeholder = st.empty()
-
 def render_logs():
     if not st.session_state.logs:
         return "暂无日志"
     return "\n".join(st.session_state.logs[-100:])
 
-with log_placeholder.container():
-    st.code(render_logs(), language="text", line_numbers=False)
+st.code(render_logs(), language="text", line_numbers=False)
 
 # 显示结果
 if st.session_state.results:
@@ -348,7 +329,6 @@ if st.session_state.results:
     st.markdown("### 📊 分析结果")
     
     total_citations = sum(r['citation_count'] for r in st.session_state.results)
-    total_shares = sum(1 for r in st.session_state.results if r.get('share_link'))
     
     col1, col2, col3 = st.columns(3)
     with col1:
@@ -357,9 +337,6 @@ if st.session_state.results:
         st.metric("🔗 引用总数", total_citations)
     with col3:
         st.metric("📈 平均引用", f"{total_citations/len(st.session_state.results):.1f}")
-    
-    if total_shares > 0:
-        st.metric("🔗 分享链接数", total_shares)
     
     for result in st.session_state.results:
         question = result.get('question', '')
@@ -383,6 +360,5 @@ if st.session_state.results:
                     </div>
                     """, unsafe_allow_html=True)
 
-# 底部说明
 st.markdown("---")
-st.caption("💡 提示：分析过程中请勿关闭弹出的浏览器窗口。登录后程序会自动继续。状态栏会实时显示当前进度。")
+st.caption("💡 提示：分析过程中请勿关闭弹出的浏览器窗口。登录后程序会自动继续。")
