@@ -1,6 +1,5 @@
 """
 命令行版本 - 供 Streamlit 调用
-支持 Streamlit Cloud 自动安装浏览器和 cookie 登录
 """
 
 import sys
@@ -12,43 +11,21 @@ from pathlib import Path
 # ==================== Streamlit Cloud 环境检测 ====================
 def is_streamlit_cloud():
     """检测是否在 Streamlit Cloud 环境"""
-    return os.environ.get('STREAMLIT_CLOUD') or os.environ.get('STREAMLIT_RUNNING') or os.environ.get('IS_STREAMLIT_CLOUD')
+    return os.environ.get('STREAMLIT_CLOUD') or os.environ.get('STREAMLIT_RUNNING')
 
-# 在 Streamlit Cloud 上自动安装 Playwright 浏览器
+# 在 Streamlit Cloud 上安装 Playwright 浏览器
 if is_streamlit_cloud():
     print("=" * 60)
-    print("检测到 Streamlit Cloud 环境，正在安装 Playwright 浏览器...")
+    print("Streamlit Cloud 环境，正在安装 Playwright...")
     print("=" * 60)
     
-    # 设置正确的浏览器路径
-    browser_path = '/home/appuser/.cache/ms-playwright'
-    os.environ['PLAYWRIGHT_BROWSERS_PATH'] = browser_path
+    # 安装 playwright 和浏览器
+    subprocess.run([sys.executable, "-m", "pip", "install", "playwright"], check=False)
+    subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], check=False)
+    subprocess.run([sys.executable, "-m", "playwright", "install-deps"], check=False)
     
-    try:
-        # 升级 playwright
-        subprocess.run([sys.executable, "-m", "pip", "install", "--upgrade", "playwright"], 
-                      capture_output=False, check=False)
-        
-        # 安装 chromium 浏览器
-        print("正在安装 Chromium 浏览器...")
-        subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"], 
-            capture_output=False,
-            check=False
-        )
-        
-        # 验证安装
-        chrome_path = os.path.join(browser_path, 'chromium-1208', 'chrome-linux', 'chrome')
-        if os.path.exists(chrome_path):
-            print(f"✅ Chromium 浏览器安装成功")
-        else:
-            print(f"⚠️ 尝试查找浏览器...")
-            
-        print("✅ Playwright 准备完成")
-    except Exception as e:
-        print(f"⚠️ Playwright 安装失败: {e}")
-    
-    print(f"PLAYWRIGHT_BROWSERS_PATH = {os.environ.get('PLAYWRIGHT_BROWSERS_PATH')}")
+    print("✅ Playwright 安装完成")
+    print("=" * 60)
 
 # 导入核心模块
 try:
@@ -59,7 +36,6 @@ except Exception as e:
     sys.exit(1)
 
 def main():
-    """主函数"""
     print("=" * 60)
     print("千问分析器 - 命令行版本")
     print("=" * 60)
@@ -86,10 +62,9 @@ def main():
         print("⚠️ 没有问题需要分析")
         return
     
-    # 创建分析器
+    # 云端必须使用无头模式
     headless_mode = is_streamlit_cloud()
     print(f"🔧 浏览器模式: {'无头模式' if headless_mode else '有头模式'}")
-    print(f"🌐 环境: {'Streamlit Cloud' if headless_mode else '本地'}")
     
     analyzer = QianwenAnalyzer(headless=headless_mode)
     
@@ -108,7 +83,6 @@ def main():
         print("📊 开始分析...")
         results = analyzer.batch_analyze(questions)
         
-        # 保存结果
         result_file = Path("temp_results.json")
         print(f"💾 保存结果到 {result_file}")
         with open(result_file, 'w', encoding='utf-8') as f:
@@ -125,11 +99,6 @@ def main():
         print(f"❌ 错误: {e}")
         import traceback
         traceback.print_exc()
-        
-        error_file = Path("temp_error.log")
-        with open(error_file, 'w', encoding='utf-8') as f:
-            traceback.print_exc(file=f)
-        print(f"⚠️ 错误详情已保存到 {error_file}")
 
 if __name__ == "__main__":
     main()
