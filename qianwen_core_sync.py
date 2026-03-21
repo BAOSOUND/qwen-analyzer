@@ -19,6 +19,7 @@ if sys.platform == 'win32':
 
 # Streamlit Cloud 环境检测
 def is_streamlit_cloud():
+    """检测是否在 Streamlit Cloud 环境"""
     return os.environ.get('STREAMLIT_CLOUD') or os.environ.get('STREAMLIT_RUNNING') or os.environ.get('IS_STREAMLIT_CLOUD')
 
 # 设置 Playwright 浏览器路径
@@ -48,27 +49,31 @@ class QianwenAnalyzer:
         
         # 启动参数
         launch_args = [
-            '--start-maximized',
-            '--disable-blink-features=AutomationControlled',
             '--no-sandbox',
-            '--disable-dev-shm-usage'
+            '--disable-dev-shm-usage',
+            '--disable-gpu',
+            '--disable-setuid-sandbox'
         ]
         
-        # 云端环境添加更多参数
+        # 云端添加更多参数
         if self.is_streamlit_cloud:
             launch_args.extend([
-                '--disable-gpu',
-                '--disable-setuid-sandbox',
-                '--disable-web-security'
+                '--disable-web-security',
+                '--disable-features=IsolateOrigins,site-per-process',
+                '--disable-blink-features=AutomationControlled'
             ])
         
-        self.context = self.playwright.chromium.launch_persistent_context(
-            str(browser_data),
-            headless=self.headless,
-            args=launch_args,
-            no_viewport=True,
-            timeout=60000
-        )
+        try:
+            self.context = self.playwright.chromium.launch_persistent_context(
+                str(browser_data),
+                headless=self.headless,
+                args=launch_args,
+                no_viewport=True,
+                timeout=60000
+            )
+        except Exception as e:
+            print(f"[错误] 浏览器启动失败: {e}")
+            raise
         
         self.page = self.context.pages[0] if self.context.pages else self.context.new_page()
         self.page.set_default_timeout(60000)

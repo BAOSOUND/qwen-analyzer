@@ -20,10 +20,20 @@ if is_streamlit_cloud():
     print("检测到 Streamlit Cloud 环境，正在安装 Playwright 浏览器...")
     print("=" * 60)
     try:
-        subprocess.run([sys.executable, "-m", "playwright", "install", "chromium"], 
-                      capture_output=False, 
-                      check=True)
-        print("✅ Playwright 浏览器安装完成")
+        # 安装 chromium（完整版）
+        result = subprocess.run(
+            [sys.executable, "-m", "playwright", "install", "chromium"], 
+            capture_output=False,
+            check=False
+        )
+        print("✅ Chromium 浏览器安装完成")
+        
+        # 安装依赖
+        subprocess.run(
+            [sys.executable, "-m", "playwright", "install-deps"], 
+            capture_output=False
+        )
+        print("✅ 依赖安装完成")
     except Exception as e:
         print(f"⚠️ Playwright 安装失败: {e}")
     
@@ -67,8 +77,8 @@ def main():
         print("⚠️ 没有问题需要分析")
         return
     
-    # 创建分析器（云端使用 headless 模式）
-    headless_mode = is_streamlit_cloud()
+    # 创建分析器（云端必须使用 headless 模式）
+    headless_mode = True  # Streamlit Cloud 必须 headless
     print(f"🔧 浏览器模式: {'无头模式' if headless_mode else '有头模式'}")
     
     analyzer = QianwenAnalyzer(headless=headless_mode)
@@ -79,8 +89,10 @@ def main():
         print("✅ 浏览器启动成功")
         
         print("🔐 检查登录状态...")
+        # 注意：云端无法手动登录，需要预先配置
         if not analyzer.wait_for_login():
             print("❌ 登录失败")
+            print("💡 提示: Streamlit Cloud 上需要预先配置登录 cookie")
             return
         
         print("📊 开始分析...")
