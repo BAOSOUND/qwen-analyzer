@@ -1,6 +1,5 @@
 """
 千问引用链接提取器 - Streamlit 界面
-支持：实时状态更新、Excel 导出、分享链接预留、侧边栏图标
 """
 
 import streamlit as st
@@ -21,7 +20,6 @@ st.set_page_config(
     layout="wide"
 )
 
-# ==================== 自定义CSS ====================
 st.markdown("""
 <style>
     .main-header {
@@ -58,44 +56,27 @@ st.markdown("""
         color: #6c9950;
         margin-right: 12px;
     }
-    .status-badge {
-        display: inline-block;
-        padding: 4px 12px;
-        border-radius: 20px;
-        font-size: 0.75rem;
-        font-weight: 500;
-    }
-    .status-success { background-color: #d4edda; color: #155724; }
-    .status-info { background-color: #d1ecf1; color: #0c5460; }
 </style>
 """, unsafe_allow_html=True)
 
-# ==================== 初始化 ====================
+# 初始化
 if 'results' not in st.session_state:
     st.session_state.results = []
 if 'logs' not in st.session_state:
     st.session_state.logs = []
-if 'analysis_complete' not in st.session_state:
-    st.session_state.analysis_complete = False
-if 'process_output' not in st.session_state:
-    st.session_state.process_output = []
 
-# ==================== 函数定义 ====================
 def add_log(message):
-    """添加日志"""
     timestamp = datetime.now().strftime("%H:%M:%S")
     st.session_state.logs.append(f"[{timestamp}] {message}")
     if len(st.session_state.logs) > 200:
         st.session_state.logs = st.session_state.logs[-200:]
 
 def export_excel():
-    """导出数据为 Excel 格式"""
     if not st.session_state.results:
         return None
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     Path("results").mkdir(exist_ok=True)
-    
     filename = f"results/qianwen_citations_{timestamp}.xlsx"
     
     rows = []
@@ -113,45 +94,29 @@ def export_excel():
     
     if rows:
         df = pd.DataFrame(rows)
-        
-        try:
-            with pd.ExcelWriter(filename, engine='openpyxl') as writer:
-                df.to_excel(writer, sheet_name='引用数据', index=False)
-                
-                # 调整列宽
-                worksheet = writer.sheets['引用数据']
-                for column in worksheet.columns:
-                    max_length = 0
-                    column_letter = column[0].column_letter
-                    for cell in column:
-                        try:
-                            if len(str(cell.value)) > max_length:
-                                max_length = len(str(cell.value))
-                        except:
-                            pass
-                    adjusted_width = min(max_length + 2, 50)
-                    worksheet.column_dimensions[column_letter].width = adjusted_width
-        except ImportError:
-            with pd.ExcelWriter(filename, engine='xlsxwriter') as writer:
-                df.to_excel(writer, sheet_name='引用数据', index=False)
-        
+        with pd.ExcelWriter(filename, engine='openpyxl') as writer:
+            df.to_excel(writer, sheet_name='引用数据', index=False)
+            worksheet = writer.sheets['引用数据']
+            for column in worksheet.columns:
+                max_length = 0
+                for cell in column:
+                    try:
+                        max_length = max(max_length, len(str(cell.value)))
+                    except:
+                        pass
+                worksheet.column_dimensions[column[0].column_letter].width = min(max_length + 2, 50)
         return filename
-    
     return None
 
 def run_analysis_sync(questions, status_placeholder):
-    """同步运行分析"""
     add_log(f"开始分析 {len(questions)} 个问题")
-    st.session_state.results = []
     
-    # 创建临时问题文件
     temp_questions = Path("temp_questions.txt")
     with open(temp_questions, 'w', encoding='utf-8') as f:
         for q in questions:
             f.write(q + '\n')
     add_log("创建临时文件")
     
-    # 删除旧结果
     result_file = Path("temp_results.json")
     if result_file.exists():
         result_file.unlink()
@@ -179,56 +144,41 @@ def run_analysis_sync(questions, status_placeholder):
         line = line.strip()
         if line:
             add_log(line)
-            
-            # 更新状态
-            if "处理第" in line and "个问题" in line:
+            if "处理第" in line:
                 match = re.search(r'处理第 (\d+) 个问题', line)
                 if match:
                     current_question = int(match.group(1))
                     status_placeholder.markdown(f"🔄 **状态:** 正在分析第 {current_question}/{total_questions} 个问题...")
-            elif "提取到" in line and "条引用" in line:
+            elif "提取到" in line:
                 match = re.search(r'提取到 (\d+) 条引用', line)
                 if match:
-                    count = match.group(1)
-                    status_placeholder.markdown(f"✅ **状态:** 问题 {current_question}/{total_questions} 完成，找到 {count} 条引用")
-            elif "全部完成" in line:
-                status_placeholder.markdown("✅ **状态:** 分析完成！正在生成结果...")
+                    status_placeholder.markdown(f"✅ **状态:** 问题 {current_question}/{total_questions} 完成，找到 {match.group(1)} 条引用")
     
     process.wait()
     add_log(f"子进程结束，返回码: {process.returncode}")
     
-    # 清理临时文件
-    try:
-        temp_questions.unlink()
-    except:
-        pass
+    temp_questions.unlink()
     
-    # 读取结果
     if result_file.exists():
         add_log("读取结果文件")
-        try:
-            with open(result_file, 'r', encoding='utf-8') as f:
-                results = json.load(f)
-            result_file.unlink()
-            
-            for i, r in enumerate(results):
-                r['question_index'] = i + 1
-                st.session_state.results.append(r)
-                add_log(f"问题 {i+1}: {r['question'][:50]}... 完成，引用数: {r['citation_count']}")
-            
-            total_citations = sum(r['citation_count'] for r in results)
-            add_log(f"分析完成！共 {len(results)} 个问题，{total_citations} 条引用")
-            status_placeholder.markdown(f"✅ **状态:** 分析完成！共处理 {len(results)} 个问题，找到 {total_citations} 条引用")
-            return results
-        except Exception as e:
-            add_log(f"解析结果失败: {e}")
-            return []
+        with open(result_file, 'r', encoding='utf-8') as f:
+            results = json.load(f)
+        result_file.unlink()
+        
+        for i, r in enumerate(results):
+            r['question_index'] = i + 1
+            st.session_state.results.append(r)
+            add_log(f"问题 {i+1}: {r['question'][:50]}... 完成，引用数: {r['citation_count']}")
+        
+        total_citations = sum(r['citation_count'] for r in results)
+        add_log(f"分析完成！共 {len(results)} 个问题，{total_citations} 条引用")
+        status_placeholder.markdown(f"✅ **状态:** 分析完成！共处理 {len(results)} 个问题，找到 {total_citations} 条引用")
+        return results
     
     add_log("未找到结果文件")
     return []
 
 def start_analysis(questions):
-    """启动分析"""
     if not questions:
         add_log("没有输入问题")
         return
@@ -237,25 +187,20 @@ def start_analysis(questions):
     add_log("开始新的分析任务")
     add_log("=" * 60)
     
-    # 使用 st.empty() 动态更新状态
     status_placeholder = st.empty()
     status_placeholder.markdown("🔄 **状态:** 准备开始...")
     
     run_analysis_sync(questions, status_placeholder)
 
-# ==================== 侧边栏 ====================
+# 侧边栏
 with st.sidebar:
-    # 图标
     icon_path = "blsicon.png"
     if os.path.exists(icon_path):
         with open(icon_path, "rb") as f:
             img_data = base64.b64encode(f.read()).decode()
         st.markdown(f'<div style="text-align: center;"><img src="data:image/png;base64,{img_data}" width="100"></div>', unsafe_allow_html=True)
-    else:
-        st.markdown("### 🔍")
     
     st.markdown("---")
-    
     st.markdown("### 📊 状态")
     if st.session_state.results:
         total_citations = sum(r['citation_count'] for r in st.session_state.results)
@@ -269,22 +214,17 @@ with st.sidebar:
         excel_file = export_excel()
         if excel_file:
             with open(excel_file, 'rb') as f:
-                st.download_button(
-                    label="📎 下载 Excel 文件",
-                    data=f,
-                    file_name=Path(excel_file).name,
-                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    use_container_width=True
-                )
+                st.download_button("📎 下载 Excel 文件", f, file_name=Path(excel_file).name, 
+                                  mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", 
+                                  use_container_width=True)
     
     st.markdown("---")
     st.caption("💡 使用说明")
     st.caption("• 每行一个问题")
     st.caption("• 自动提取引用链接")
     st.caption("• 支持批量处理")
-    st.caption("• 导出 Excel 无乱码")
 
-# ==================== 主界面 ====================
+# 主界面
 st.markdown('<div class="main-header">🔍 千问引用链接提取器</div>', unsafe_allow_html=True)
 
 st.markdown("### 📝 问题列表")
@@ -312,24 +252,17 @@ if start_btn and questions:
     start_analysis(questions)
     st.rerun()
 
-# 显示日志
+# 日志
 st.markdown("---")
 st.markdown("### 📋 运行日志")
+st.code("\n".join(st.session_state.logs[-100:]) if st.session_state.logs else "暂无日志", language="text", line_numbers=False)
 
-def render_logs():
-    if not st.session_state.logs:
-        return "暂无日志"
-    return "\n".join(st.session_state.logs[-100:])
-
-st.code(render_logs(), language="text", line_numbers=False)
-
-# 显示结果
+# 结果
 if st.session_state.results:
     st.markdown("---")
     st.markdown("### 📊 分析结果")
     
     total_citations = sum(r['citation_count'] for r in st.session_state.results)
-    
     col1, col2, col3 = st.columns(3)
     with col1:
         st.metric("📊 问题总数", len(st.session_state.results))
@@ -343,19 +276,16 @@ if st.session_state.results:
         citations = result.get('citations', [])
         error = result.get('error', '')
         idx = result.get('question_index', 0)
-        share_link = result.get('share_link', '')
         
         with st.expander(f"📌 {idx}. {question[:80]}... ({len(citations)} 条引用)", expanded=False):
             if error:
                 st.error(f"错误: {error}")
-            if share_link:
-                st.info(f"🔗 分享链接: {share_link}")
             if citations:
                 for i, cite in enumerate(citations, 1):
                     st.markdown(f"""
                     <div class="citation-card">
                         <b>{i}. {cite.get('title', '无标题')}</b><br>
-                        <span style="color:#6c757d; font-size:0.8rem;">🏷️ 来源: {cite.get('source', '未知')}</span><br>
+                        <span style="color:#6c757d;">🏷️ 来源: {cite.get('source', '未知')}</span><br>
                         <span style="font-size:0.75rem;">🔗 <a href="{cite.get('url', '')}" target="_blank">{cite.get('url', '')[:80]}...</a></span>
                     </div>
                     """, unsafe_allow_html=True)
