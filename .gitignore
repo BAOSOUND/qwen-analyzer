@@ -10,9 +10,9 @@ venv/
 dist/
 build/
 
-# 浏览器数据（重要！不要提交）
-cookies/
-browser_data/
+# 浏览器数据（注释掉，允许提交）
+# cookies/
+# browser_data/
 
 # 结果文件
 results/

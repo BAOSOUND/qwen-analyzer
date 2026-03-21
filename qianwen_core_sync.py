@@ -1,6 +1,6 @@
 """
 千问核心自动化模块 - 同步版本
-支持 Streamlit Cloud 部署
+支持 Streamlit Cloud 部署，支持 cookie 自动登录
 """
 
 import time
@@ -82,7 +82,7 @@ class QianwenAnalyzer:
         return self
     
     def wait_for_login(self):
-        """等待用户手动登录"""
+        """等待用户手动登录或使用已保存的 cookie"""
         print("[登录] 加载千问页面...")
         
         # 尝试加载页面（最多3次）
@@ -100,19 +100,19 @@ class QianwenAnalyzer:
                     print("[错误] 无法加载页面")
                     return False
         
-        # 检查是否已有登录状态
+        # 检查是否已有登录状态（使用 cookie 自动登录）
         try:
             self.page.wait_for_selector('div[contenteditable="true"]', timeout=5000)
-            print("[成功] 检测到已登录状态")
+            print("[成功] 检测到已登录状态（使用 cookie）")
             return True
         except:
             pass
         
-        # 云端环境无法手动登录
+        # 如果没有登录状态，检查是否是云端环境
         if self.is_streamlit_cloud:
             print("\n" + "="*60)
             print("⚠️ Streamlit Cloud 环境无法手动登录")
-            print("请在本地运行，或配置已登录的 cookie")
+            print("请确保 browser_data 目录包含有效的登录 cookie")
             print("="*60)
             return False
         
